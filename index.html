@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>115學年度身障甄試志願模擬選填</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <style>
+        /* 網頁 UI 樣式 (維持不變) */
+        :root { --primary: #2c3e50; --accent: #3498db; --success: #27ae60; --danger: #e74c3c; --bg: #f4f7f6; }
+        body { font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; background-color: var(--bg); margin: 0; padding: 20px; color: #333; }
+        .header { text-align: center; margin-bottom: 20px; }
+        .group-selector { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 800px; margin: 0 auto 30px; }
+        .group-btn { padding: 15px; border: 2px solid #ddd; border-radius: 8px; background: white; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .group-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .main-container { display: flex; gap: 20px; max-width: 1400px; margin: 0 auto; height: 75vh; }
+        .panel { flex: 1; background: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: flex; flex-direction: column; overflow: hidden; }
+        .panel-header { background: var(--primary); color: white; padding: 15px; font-weight: bold; display: flex; justify-content: space-between; }
+        .search-bar { padding: 10px; background: #eee; border-bottom: 1px solid #ddd; }
+        .search-bar input { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box; }
+        .list-container { flex: 1; overflow-y: auto; padding: 10px; background: #fafafa; }
+        .item { background: white; border: 1px solid #eee; margin-bottom: 8px; padding: 12px; border-radius: 8px; display: flex; align-items: center; }
+        .drag-handle { cursor: grab; color: #ccc; margin-right: 10px; font-size: 20px; }
+        .info { flex: 1; }
+        .school-name { font-weight: bold; color: var(--primary); display: block; }
+        .dept-name { font-size: 0.9em; color: #666; }
+        .quota { color: var(--danger); font-weight: bold; }
+        button.action-btn { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; font-weight: bold; }
+        .btn-add { background: var(--success); color: white; }
+        .btn-remove { background: #fff0f0; color: var(--danger); border: 1px solid var(--danger); }
+        .btn-save { background: var(--primary); color: white; width: 100%; padding: 15px; border: none; font-size: 18px; font-weight: bold; cursor: pointer; }
+        .rank-tag { font-weight: bold; color: var(--accent); margin-right: 10px; min-width: 25px; }
+
+        /* --- PDF 導出專用樣式 --- */
+        #pdf-export-wrapper { position: absolute; left: -9999px; top: 0; }
+        .pdf-content { width: 720px; padding: 40px; background: white; color: #000; font-family: "Microsoft JhengHei", sans-serif; }
+        .pdf-title { text-align: center; font-size: 20pt; font-weight: bold; margin-bottom: 10px; }
+        .pdf-meta { font-size: 11pt; margin-bottom: 5px; margin-left: 10%; } /* 對齊縮減後的表格 */
+        
+        /* 核心修正：整體表格寬度縮減 20% 並置中 */
+        .pdf-table { 
+            width: 80%;           /* 整體寬度縮減 */
+            margin: 10px auto;    /* 置中對齊 */
+            border-collapse: collapse; 
+            border: 1px solid black; 
+        }
+        .pdf-table th { border: 1px solid black; padding: 8px; font-size: 12pt; background-color: #f2f2f2; text-align: left; }
+        .pdf-table td { border: 1px solid black; padding: 8px; font-size: 11pt; }
+        .pdf-table .text-center { text-align: center; }
+        
+        /* 欄位寬度比例分配 (在 80% 的總寬度下) */
+        .col-id { width: 15%; text-align: center; }
+        .col-school { width: 42.5%; }
+        .col-dept { width: 42.5%; }
+
+        .pdf-footer { margin-top: 20px; font-size: 10pt; color: #333; margin-left: 10%; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>115學年度身障甄試志願模擬選填</h1>
+    <p>請選擇組別</p>
+</div>
+
+<div class="group-selector">
+    <button class="group-btn" onclick="selectGroup('學障機械')">學障機械</button>
+    <button class="group-btn" onclick="selectGroup('學障電機')">學障電機</button>
+    <button class="group-btn" onclick="selectGroup('其他機械')">其他機械</button>
+    <button class="group-btn" onclick="selectGroup('其他資電')">其他資電</button>
+    <button class="group-btn" onclick="selectGroup('自閉機械')">自閉機械</button>
+    <button class="group-btn" onclick="selectGroup('自閉資電')">自閉資電</button>
+</div>
+
+<div class="main-container" id="selection-ui" style="display: none;">
+    <div class="panel">
+        <div class="panel-header"><span>可選校系</span><span id="source-count"></span></div>
+        <div class="search-bar"><input type="text" id="searchInput" placeholder="搜尋學校或科系名稱..." oninput="renderSource()"></div>
+        <div id="source-list" class="list-container"></div>
+    </div>
+    <div class="panel">
+        <div class="panel-header"><span>已選志願 (請拖曳排序)</span><span id="selected-count"></span></div>
+        <button class="btn-save" onclick="exportPDF()">💾 下載我的模擬志願表 (PDF)</button>
+        <div id="selected-list" class="list-container"></div>
+    </div>
+</div>
+
+<div id="pdf-export-wrapper">
+    <div id="pdf-render-target" class="pdf-content">
+        <div class="pdf-title">115學年度 <span id="pdf-group-display"></span> 志願選填表</div>
+        <div class="pdf-meta">列印日期：<span id="pdf-date-display"></span></div>
+        
+        <table class="pdf-table">
+            <thead>
+                <tr>
+                    <th class="col-id">序號</th>
+                    <th class="col-school">學校名稱</th>
+                    <th class="col-dept">科系名稱</th>
+                </tr>
+            </thead>
+            <tbody id="pdf-table-body"></tbody>
+        </table>
+        
+        <div class="pdf-footer">
+            *本表僅供模擬選填參考，正式報名請以官方系統為準。
+        </div>
+    </div>
+</div>
+
+<script>
+    // 延用資料集
+    const allData = { 
+       "自閉資電": [["國立屏東科技大學","社會工作系",1],["國立虎尾科技大學","資訊工程系",1],["國立勤益科技大學","資訊工程系",1],["崑山科技大學","互動媒體與數位娛樂系",1],["崑山科技大學","智慧機器人工程系",1],["崑山科技大學","資訊工程系",1],["崑山科技大學","資訊管理系",1],["崑山科技大學","電動車暨智慧電子工程系",2],["龍華科技大學","資訊管理系",2],["龍華科技大學","資訊工程系",1],["龍華科技大學","電子工程系",1],["明新科技大學","半導體與光電科技系",1],["弘光科技大學","醫療器材發展與應用系",1],["弘光科技大學","多媒體遊戲發展與應用系",1],["萬能科技大學","資訊工程系",1],["建國科技大學","電子工程系",1],["中國科技大學","資訊工程系(臺北校區)",2],["中國科技大學","資訊管理系(臺北校區)",2],["中國科技大學","數位多媒體設計系(新竹分部)",1],["元培醫事科技大學","資訊管理系",1],["景文科技大學","資訊與通訊系",3],["德明財經科技大學","資訊管理系",2],["德明財經科技大學","應用外語系",2],["德明財經科技大學","應用外語系日文組",2],["吳鳳科技大學","數位科技與媒體設計系",2],["臺北城市科技大學","資訊工程系",2],["臺北城市科技大學","企業管理系",1],["敏實科技大學","人工智慧應用工程學士學位學程",1],["致理科技大學","資訊管理系",1],["宏國德霖科技大學","資訊工程系",2],["台北海洋科技大學","電競數位遊戲與動畫設計系",2],["亞東科技大學","電子工程系",2],["亞東科技大學","工業管理系",2],["亞東科技大學","通訊工程系",5],["黎明技術學院","數位多媒體系",1]],
+
+        "自閉機械": [["崑山科技大學","互動媒體與數位娛樂系",3],["崑山科技大學","智慧機器人工程系",1],["崑山科技大學","資訊工程系",1],["崑山科技大學","電動車暨智慧電子工程系",2],["崑山科技大學","機械工程系",1],["崑山科技大學","機械工程系智慧車輛組",1],["崑山科技大學","環境工程系",2],["崑山科技大學","環境工程系綠色科技與管理組",1],["龍華科技大學","資訊工程系",1],["弘光科技大學","醫療器材發展與應用系",1],["萬能科技大學","航空光機電系",1],["萬能科技大學","室內設計與營建科技系室內設計與管理組",1],["建國科技大學","機械工程系",1],["建國科技大學","電子工程系",1],["建國科技大學","運動健康與休閒系",1],["建國科技大學","商品與遊戲設計系",1],["建國科技大學","觀光系",1],["中國科技大學","資訊工程系(臺北校區)",1],["台南應用科技大學","視覺傳達設計系",1],["台南應用科技大學","商品設計系",1],["中信科技大學","機械工程系",1],["德明財經科技大學","多媒體設計系",1],["吳鳳科技大學","機械與智慧製造工程系",2],["修平科技大學","機械工程系",2],["臺北城市科技大學","機械工程系",1],["敏實科技大學","智慧車輛與能源系",2],["宏國德霖科技大學","機械工程系",1],["宏國德霖科技大學","土木工程系",1],["亞東科技大學","材料織品服裝系材料應用科技組",1],["亞東科技大學","機械工程系",2],["黎明技術學院","智慧製造工程系",1]],
+
+        "其他資電": [["國立勤益科技大學","電子工程系積體電路與系統應用組",1],["國立勤益科技大學","電子工程系網路多媒體暨遊戲機組",1],["國立勤益科技大學","電子工程系智慧機器人組",1],["國立勤益科技大學","健康產業科技研發與管理系",1],["朝陽科技大學","資訊與通訊系",3],["崑山科技大學","互動媒體與數位娛樂系",2],["崑山科技大學","智慧機器人工程系",2],["崑山科技大學","資訊工程系",1],["崑山科技大學","資訊管理系",1],["崑山科技大學","電機工程系",2],["樹德科技大學","資訊工程系",3],["明新科技大學","土木工程與環境資源管理系",1],["明新科技大學","多媒體與遊戲發展系",2],["健行科技大學","資訊管理系",2],["萬能科技大學","資訊工程系",2],["萬能科技大學","電機工程系",1],["建國科技大學","電子工程系",1],["建國科技大學","運動健康與休閒系",1],["景文科技大學","資訊與通訊系",3],["德明財經科技大學","應用外語系",1],["德明財經科技大學","應用外語系日文組",1],["德明財經科技大學","資訊科技系",3],["南開科技大學","電機與資訊技術系",2],["美和科技大學","企業管理系",2],["吳鳳科技大學","數位科技與媒體設計系",2],["修平科技大學","電子工程系",1],["臺北城市科技大學","企業管理系",1],["敏實科技大學","智慧製造工程系",1],["台北海洋科技大學","電競數位遊戲與動畫設計系",3],["南亞技術學院","資訊工程系智慧科技應用組",2],["南亞技術學院","資訊工程系系統與網路工程組",2]],
+
+        "其他機械": [["朝陽科技大學","工業工程與管理系",1],["崑山科技大學","先進應用材料工程系",2],["崑山科技大學","空間設計系",2],["崑山科技大學","智慧機器人工程系",1],["崑山科技大學","資訊工程系",1],["崑山科技大學","電機工程系",2],["崑山科技大學","機械工程系",1],["崑山科技大學","機械工程系智慧車輛組",2],["崑山科技大學","環境工程系",2],["崑山科技大學","環境工程系綠色科技與管理組",1],["龍華科技大學","機械工程系",2],["明新科技大學","土木工程與環境資源管理系",1],["明新科技大學","工業工程與管理系",3],["建國科技大學","機械工程系",2],["建國科技大學","機械工程系先進車輛組",1],["建國科技大學","電子工程系",1],["南開科技大學","車輛工程系",1],["吳鳳科技大學","消防系",1],["臺北城市科技大學","機械工程系",3],["臺北城市科技大學","機械工程系車輛組",1],["敏實科技大學","智慧製造工程系",1],["宏國德霖科技大學","土木工程系",1]],
+
+        "學障電機": [["國立雲林科技大學","智慧機器人學士學位學程",1],["國立屏東科技大學","社會工作系",1],["國立虎尾科技大學","資訊工程系",1],["國立勤益科技大學","資訊工程系",1],["朝陽科技大學","資訊與通訊系",3],["朝陽科技大學","環境工程與管理系",2],["南臺科技大學","電子工程系",1],["南臺科技大學","電機工程系控制與晶片組",2],["南臺科技大學","電機工程系電能資訊組",1],["崑山科技大學","互動媒體與數位娛樂系",2],["崑山科技大學","休閒旅遊與運動管理系",1],["崑山科技大學","智慧機器人工程系",2],["崑山科技大學","資訊工程系",2],["崑山科技大學","電動車暨智慧電子工程系",2],["崑山科技大學","電機工程系",4],["崑山科技大學","餐飲管理及廚藝系",1],["崑山科技大學","環境工程系",2],["嘉南藥理大學","公共安全及消防系",1],["嘉南藥理大學","環境工程與科學系",1],["樹德科技大學","電腦與通訊系",2],["龍華科技大學","資訊工程系",2],["龍華科技大學","電機工程系",1],["明新科技大學","電機工程系",4],["明新科技大學","半導體與光電科技系",1],["弘光科技大學","環境與安全衛生工程系綠色科技組",2],["健行科技大學","資訊工程系",2],["健行科技大學","電機工程系",6],["萬能科技大學","航空光機電系",1],["萬能科技大學","電機工程系",5],["建國科技大學","電機工程系",2],["建國科技大學","電子工程系",1],["建國科技大學","商品與遊戲設計系",1],["台鋼科技大學","電機工程系",2],["嶺東科技大學","資訊科技系智慧聯網互動科技應用組",3],["嶺東科技大學","資訊科技系網路管理與雲端應用組",1],["嶺東科技大學","資訊管理系數位生活設計組",1],["嶺東科技大學","智慧製造科技系",1],["中國科技大學","資訊工程系(臺北校區)",1],["中臺科技大學","環境與安全衛生工程系",1],["中臺科技大學","資訊管理系",2],["中信科技大學","冷凍空調與能源系",4],["中信科技大學","半導體工程系",2],["元培醫事科技大學","生物科技暨製藥技術系",2],["景文科技大學","資訊與通訊系",3],["東南科技大學","電機工程系",2],["德明財經科技大學","資訊管理系",2],["德明財經科技大學","應用外語系",1],["德明財經科技大學","應用外語系日文組",1],["德明財經科技大學","資訊科技系",1],["南開科技大學","電機與資訊技術系",1],["僑光科技大學","電腦與遊戲設計系",1],["僑光科技大學","資訊科技系",1],["修平科技大學","電子工程系",1],["臺北城市科技大學","電機工程系",2],["臺北城市科技大學","資訊工程系",2],["敏實科技大學","智慧車輛與能源系",2],["致理科技大學","資訊管理系",1],["醒吾科技大學","資訊科技系",1],["宏國德霖科技大學","資訊工程系",1],["台北海洋科技大學","電競數位遊戲與動畫設計系",1],["亞東科技大學","通訊工程系",2],["南亞技術學院","資訊工程系系統與網路工程組",1]],
+
+        "學障機械": [["國立雲林科技大學","機械工程系",1],["朝陽科技大學","工業工程與管理系",4],["朝陽科技大學","工業設計系",1],["朝陽科技大學","資訊與通訊系",1],["朝陽科技大學","環境工程與管理系",1],["南臺科技大學","機械工程系先進車輛組",2],["南臺科技大學","機械工程系自動化控制組",2],["南臺科技大學","機械工程系智慧製造組",1],["崑山科技大學","先進應用材料工程系",3],["崑山科技大學","空間設計系",4],["崑山科技大學","智慧機器人工程系",2],["崑山科技大學","資訊工程系",1],["崑山科技大學","電動車暨智慧電子工程系",2],["崑山科技大學","電機工程系",2],["崑山科技大學","機械工程系",2],["崑山科技大學","機械工程系智慧車輛組",4],["崑山科技大學","環境工程系",2],["崑山科技大學","環境工程系綠色科技與管理組",2],["嘉南藥理大學","公共安全及消防系",2],["嘉南藥理大學","職業安全衛生系",3],["嘉南藥理大學","環境工程與科學系",4],["樹德科技大學","生活產品設計系",5],["龍華科技大學","工業管理系",1],["龍華科技大學","半導體工程系",1],["龍華科技大學","機械工程系",2],["明新科技大學","半導體工程與材料系",1],["明新科技大學","機械工程系",2],["明新科技大學","工業工程與管理系",1],["弘光科技大學","醫療器材發展與應用系",1],["弘光科技大學","環境與安全衛生工程系環境工程組",2],["弘光科技大學","環境與安全衛生工程系綠色科技組",2],["健行科技大學","機械工程系",2],["萬能科技大學","航空光機電系",1],["建國科技大學","機械工程系",3],["建國科技大學","機械工程系先進車輛組",1],["建國科技大學","電子工程系",1],["建國科技大學","運動健康與休閒系",1],["建國科技大學","美容系",1],["建國科技大學","電機工程系",2],["台鋼科技大學","電機工程系",1],["台鋼科技大學","機械與自動化工程系",1],["台鋼科技大學","職業運動與管理系",1],["嶺東科技大學","智慧製造科技系",4],["嶺東科技大學","創意產品設計系",5],["嶺東科技大學","觀光與休閒管理系",1],["嶺東科技大學","幼兒保育系",1],["中國科技大學","土木與防災系(臺北校區)",1],["中國科技大學","資訊管理系(臺北校區)",1],["中國科技大學","資訊工程系(臺北校區)",1],["中臺科技大學","牙體技術暨材料系",1],["中臺科技大學","環境與安全衛生工程系",1],["台南應用科技大學","商品設計系",2],["台南應用科技大學","視覺傳達設計系",1],["中信科技大學","冷凍空調與能源系",2],["中信科技大學","機械工程系",2],["中華醫事科技大學","環境與安全衛生工程系",1],["德明財經科技大學","應用外語系",1],["德明財經科技大學","多媒體設計系",1],["美和科技大學","企業管理系",1],["東南科技大學","機械工程系",2],["東南科技大學","機械工程系車輛組",1],["南開科技大學","自動化工程系",1],["南開科技大學","車輛工程系",3],["僑光科技大學","工業設計系",1],["育達科技大學","智慧機電工程與應用系",2],["吳鳳科技大學","機械與智慧製造工程系",2],["吳鳳科技大學","消防系",1],["修平科技大學","機械工程系",1],["臺北城市科技大學","機械工程系",5],["敏實科技大學","智慧製造工程系",1],["宏國德霖科技大學","土木工程系",1],["亞東科技大學","機械工程系",4],["南亞技術學院","機械工程系",1]]
+
+    };
+
+    let currentGroup = "";
+    let sourceData = [];
+    let selectedList = [];
+
+    function selectGroup(group) {
+        if (selectedList.length > 0 && !confirm("更換組別將清空目前已選志願，確定更換？")) return;
+        currentGroup = group; selectedList = [];
+        document.querySelectorAll('.group-btn').forEach(btn => btn.classList.toggle('active', btn.innerText.includes(group)));
+        document.getElementById('selection-ui').style.display = 'flex';
+        sourceData = allData[group].map((item, idx) => ({ id: group + "_" + idx, school: item[0], dept: item[1], quota: item[2] }));
+        renderSource(); renderSelected();
+    }
+
+    function renderSource() {
+        const container = document.getElementById('source-list');
+        const term = document.getElementById('searchInput').value.toLowerCase();
+        const filtered = sourceData.filter(item => !selectedList.find(s => s.id === item.id) && (item.school.includes(term) || item.dept.includes(term)));
+        document.getElementById('source-count').innerText = `(${filtered.length} 筆)`;
+        container.innerHTML = filtered.map(item => `<div class="item"><div class="info"><span class="school-name">${item.school}</span><span class="dept-name">${item.dept} <span class="quota">(${item.quota}名)</span></span></div><button class="action-btn btn-add" onclick="addItem('${item.id}')">加入</button></div>`).join('');
+    }
+
+    function renderSelected() {
+        const container = document.getElementById('selected-list');
+        document.getElementById('selected-count').innerText = `(${selectedList.length} 筆)`;
+        container.innerHTML = selectedList.map((item, idx) => `<div class="item" data-id="${item.id}"><div class="drag-handle">☰</div><div class="rank-tag">${idx + 1}.</div><div class="info"><span class="school-name">${item.school}</span><span class="dept-name">${item.dept}</span></div><button class="action-btn btn-remove" onclick="removeItem('${item.id}')">移除</button></div>`).join('');
+    }
+
+    function addItem(id) { selectedList.push(sourceData.find(d => d.id === id)); renderSource(); renderSelected(); }
+    function removeItem(id) { selectedList = selectedList.filter(d => d.id !== id); renderSource(); renderSelected(); }
+
+    Sortable.create(document.getElementById('selected-list'), {
+        animation: 150, handle: '.drag-handle',
+        onEnd: function() {
+            const ids = Array.from(document.querySelectorAll('#selected-list .item')).map(el => el.dataset.id);
+            selectedList = ids.map(id => selectedList.find(s => s.id === id));
+            renderSelected();
+        }
+    });
+
+    function exportPDF() {
+        if (selectedList.length === 0) return alert("請先選填至少一個志願！");
+        
+        document.getElementById('pdf-group-display').innerText = currentGroup;
+        const now = new Date();
+        const dateStr = now.getFullYear() + '/' + (now.getMonth() + 1) + '/' + now.getDate() + ' ' + 
+                        (now.getHours() >= 12 ? '下午' : '上午') + 
+                        (now.getHours() % 12 || 12) + ':' + 
+                        String(now.getMinutes()).padStart(2, '0') + ':' + 
+                        String(now.getSeconds()).padStart(2, '0');
+        document.getElementById('pdf-date-display').innerText = dateStr;
+
+        const tableBody = selectedList.map((item, idx) => `
+            <tr>
+                <td class="text-center">${idx + 1}</td>
+                <td>${item.school}</td>
+                <td>${item.dept}</td>
+            </tr>
+        `).join('');
+        document.getElementById('pdf-table-body').innerHTML = tableBody;
+
+        const element = document.getElementById('pdf-render-target');
+        const opt = {
+            margin: [10, 10, 10, 10],
+            filename: `115志願選填表_${currentGroup}.pdf`,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 3, useCORS: true },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+
+        html2pdf().set(opt).from(element).save();
+    }
+</script>
+
+</body>
+</html>
